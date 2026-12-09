@@ -5,9 +5,13 @@
 """Charm the application."""
 
 import logging
+import time
+from pathlib import Path
 
+import httpx
 import ops
 from charms.data_platform_libs.v0.data_models import TypedCharmBase
+from tenacity import retry, retry_if_result, stop_after_attempt, wait_fixed
 
 from core.cluster import ClusterContext
 from core.structured_config import CharmConfig
@@ -129,6 +133,10 @@ class KarapaceCharm(TypedCharmBase[CharmConfig]):
         if config_changed:
             # Restart so changes take effect
             self.workload.restart()
+            time.sleep(10)
+
+        if self.healthy and not self.schema_registry_ready:
+            self.workload.restart()
 
         self.provider.update_clients_data()
         self.unit.status = ops.ActiveStatus()
@@ -162,6 +170,39 @@ class KarapaceCharm(TypedCharmBase[CharmConfig]):
             return False
 
         return True
+
+    @property
+    @retry(
+        wait=wait_fixed(2),
+        stop=stop_after_attempt(3),
+        retry=retry_if_result(lambda result: result is False),
+        retry_error_callback=lambda _: False,
+    )
+    def schema_registry_ready(self) -> bool:
+        """Checks the Karapace `_health` endpoint for schema registry readiness."""
+        endpoint = self.context.endpoints.split(",")[0]
+        proto = "https" if self.context.cluster.tls_enabled else "http"
+        health_endpoint = f"{proto}://{endpoint}/_health"
+
+        if not endpoint:
+            return False
+
+        # Should write the CA file to a path accessible to the charm container.
+        ca_file = None
+        if proto == "https":
+            ca_file = Path("/tmp/server-ca.pem")
+            ca_file.write_text(self.context.server.ca)
+
+        try:
+            if ca_file:
+                response = httpx.get(health_endpoint, timeout=5, verify=f"{ca_file}")
+            else:
+                response = httpx.get(health_endpoint, timeout=5)
+            status = response.json().get("status", {})
+            return bool(status.get("schema_registry_ready", False))
+        except (httpx.HTTPError, ValueError, AttributeError) as e:
+            logger.debug(f"Schema registry health check failed: {e}")
+            return False
 
     def _set_status(self, key: Status) -> None:
         """Sets charm status."""
