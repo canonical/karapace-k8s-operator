@@ -2,6 +2,7 @@
 # Copyright 2024 Canonical Ltd.
 # See LICENSE file for licensing details.
 
+import asyncio
 import logging
 from subprocess import PIPE, check_output
 
@@ -38,8 +39,13 @@ async def test_build_and_deploy(ops_test: OpsTest, karapace_charm):
         resources={"karapace-image": KARAPACE_CONTAINER},
         trust=True,
     )
-    await ops_test.model.wait_for_idle(apps=[APP_NAME], idle_period=30, timeout=3600)
-    assert ops_test.model.applications[APP_NAME].status == "blocked"
+    await ops_test.model.wait_for_idle(
+        apps=[APP_NAME],
+        idle_period=30,
+        timeout=3600,
+        status="blocked",
+        raise_on_error=False,
+    )
 
 
 @pytest.mark.abort_on_fail
@@ -120,6 +126,7 @@ async def test_scale_up_kafka(ops_test: OpsTest):
 async def test_scale_up(ops_test: OpsTest):
     """Scale up Karapace charm."""
     await ops_test.model.applications[APP_NAME].scale(scale=3)
+    await asyncio.sleep(60)
     await ops_test.model.wait_for_idle(apps=[KAFKA, APP_NAME])
 
     assert ops_test.model.applications[APP_NAME].status == "active"

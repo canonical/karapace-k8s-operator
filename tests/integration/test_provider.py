@@ -65,7 +65,7 @@ async def test_build_and_deploy(ops_test: OpsTest, karapace_charm, app_charm):
         await asyncio.sleep(180)
 
     await ops_test.model.wait_for_idle(
-        apps=[KAFKA, APP_NAME, DUMMY_NAME], idle_period=30, timeout=1800
+        apps=[KAFKA, APP_NAME, DUMMY_NAME], idle_period=30, timeout=1800, status="active"
     )
 
     assert ops_test.model.applications[APP_NAME].status == "active"
@@ -105,6 +105,7 @@ async def test_relate_requirer(ops_test: OpsTest):
 @pytest.mark.abort_on_fail
 async def test_scaling_karapace_with_requirer(ops_test: OpsTest):
     await ops_test.model.applications[APP_NAME].scale(scale=3)
+    await asyncio.sleep(60)
     await ops_test.model.wait_for_idle(apps=[KAFKA, APP_NAME])
 
     assert ops_test.model.applications[APP_NAME].status == "active"

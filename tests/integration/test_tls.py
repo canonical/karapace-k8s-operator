@@ -56,10 +56,11 @@ async def test_deploy_tls(ops_test: OpsTest, karapace_charm):
         ),
     )
     await ops_test.model.wait_for_idle(
-        apps=[APP_NAME, KAFKA, TLS_NAME],
+        apps=[KAFKA, TLS_NAME],
         idle_period=30,
         timeout=1800,
         raise_on_error=False,
+        status="active",
     )
 
     assert ops_test.model.applications[APP_NAME].status == "blocked"
