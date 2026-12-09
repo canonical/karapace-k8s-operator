@@ -9,8 +9,8 @@ import pytest
 import requests
 from helpers import (
     APP_NAME,
-    ARCHITECTURE,
     CA_FILE,
+    DEFAULT_CONSTRAINTS,
     KAFKA,
     KAFKA_CHANNEL,
     KARAPACE_CONTAINER,
@@ -31,7 +31,7 @@ TLS_CHANNEL = "1/stable"
 @pytest.mark.abort_on_fail
 @pytest.mark.skip_if_deployed
 async def test_deploy_tls(ops_test: OpsTest, karapace_charm):
-    await ops_test.run("juju", "set-model-constraints", f"arch={ARCHITECTURE}")
+    await ops_test.juju("set-model-constraints", DEFAULT_CONSTRAINTS, check=True)
     tls_config = {"ca-common-name": "kafka"}
 
     await asyncio.gather(

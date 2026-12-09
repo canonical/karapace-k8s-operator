@@ -8,7 +8,7 @@ import logging
 import pytest
 from helpers import (
     APP_NAME,
-    ARCHITECTURE,
+    DEFAULT_CONSTRAINTS,
     KAFKA,
     KAFKA_CHANNEL,
     KARAPACE_CONTAINER,
@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 @pytest.mark.abort_on_fail
 @pytest.mark.skip_if_deployed
 async def test_build_and_deploy(ops_test: OpsTest, karapace_charm):
-    await ops_test.run("juju", "set-model-constraints", f"arch={ARCHITECTURE}")
+    await ops_test.juju("set-model-constraints", DEFAULT_CONSTRAINTS, check=True)
     await asyncio.gather(
         ops_test.model.deploy(
             karapace_charm,
