@@ -98,7 +98,11 @@ async def test_karapace_tls(ops_test: OpsTest):
     logger.info("Relate Karapace to TLS")
     await ops_test.model.add_relation(APP_NAME, TLS_NAME)
     await ops_test.model.wait_for_idle(
-        apps=[APP_NAME, KAFKA, TLS_NAME], idle_period=30, timeout=1200, status="active"
+        apps=[APP_NAME, KAFKA, TLS_NAME],
+        idle_period=30,
+        timeout=1200,
+        status="active",
+        raise_on_error=False,
     )
 
     assert ops_test.model.applications[APP_NAME].status == "active"

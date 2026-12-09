@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright 2024 Canonical Ltd.
 # See LICENSE file for licensing details.
-from unittest.mock import patch
+from unittest.mock import PropertyMock, patch
 
 import pytest
 from ops import pebble
@@ -198,3 +198,16 @@ def patched_disable_service_links(request):
             "managers.k8s.K8sManager.disable_service_links"
         ) as patched_disable_service_links:
             yield patched_disable_service_links
+
+
+@pytest.fixture(autouse=True)
+def patched_schema_registry_ready():
+    with (
+        patch(
+            "src.charm.KarapaceCharm.schema_registry_ready",
+            new_callable=PropertyMock,
+            return_value=True,
+        ) as schema_registry_ready,
+        patch("src.charm.time.sleep"),
+    ):
+        yield schema_registry_ready
