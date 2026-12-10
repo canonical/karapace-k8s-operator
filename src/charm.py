@@ -181,7 +181,7 @@ class KarapaceCharm(TypedCharmBase[CharmConfig]):
     def schema_registry_ready(self) -> bool:
         """Checks the Karapace `_health` endpoint for schema registry readiness."""
         endpoint = self.context.endpoints.split(",")[0]
-        proto = "https" if self.context.cluster.tls_enabled else "http"
+        proto = "https" if self.context.cluster.tls_enabled and self.context.server.ca else "http"
         health_endpoint = f"{proto}://{endpoint}/_health"
 
         if not endpoint:
