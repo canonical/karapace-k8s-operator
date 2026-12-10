@@ -10,14 +10,22 @@ import requests
 from helpers import (
     APP_NAME,
     CA_FILE,
+    DEFAULT_CONSTRAINTS,
     KAFKA,
+    KAFKA_CHANNEL,
     KARAPACE_CONTAINER,
-    ZOOKEEPER,
     get_address,
     get_admin_credentials,
     set_tls_private_key,
 )
 from pytest_operator.plugin import OpsTest
+from tenacity import (
+    before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_fixed,
+)
 
 from literals import PORT
 
@@ -30,6 +38,7 @@ TLS_CHANNEL = "1/stable"
 @pytest.mark.abort_on_fail
 @pytest.mark.skip_if_deployed
 async def test_deploy_tls(ops_test: OpsTest, karapace_charm):
+    await ops_test.juju("set-model-constraints", DEFAULT_CONSTRAINTS, check=True)
     tls_config = {"ca-common-name": "kafka"}
 
     await asyncio.gather(
@@ -41,29 +50,34 @@ async def test_deploy_tls(ops_test: OpsTest, karapace_charm):
             trust=True,
         ),
         ops_test.model.deploy(
-            ZOOKEEPER, channel="3/stable", application_name=ZOOKEEPER, trust=True
+            KAFKA,
+            channel=KAFKA_CHANNEL,
+            application_name=KAFKA,
+            config={"roles": "broker,controller"},
+            trust=True,
         ),
-        ops_test.model.deploy(KAFKA, channel="3/stable", application_name=KAFKA, trust=True),
-        ops_test.model.deploy(TLS_NAME, channel=TLS_CHANNEL, config=tls_config),
+        ops_test.model.deploy(
+            TLS_NAME,
+            channel=TLS_CHANNEL,
+            config=tls_config,
+        ),
     )
     await ops_test.model.wait_for_idle(
-        apps=[APP_NAME, ZOOKEEPER, KAFKA, TLS_NAME],
+        apps=[KAFKA, TLS_NAME],
         idle_period=30,
         timeout=1800,
         raise_on_error=False,
+        status="active",
     )
 
     assert ops_test.model.applications[APP_NAME].status == "blocked"
-    assert ops_test.model.applications[KAFKA].status == "blocked"
-    assert ops_test.model.applications[ZOOKEEPER].status == "active"
+    assert ops_test.model.applications[KAFKA].status == "active"
     assert ops_test.model.applications[TLS_NAME].status == "active"
 
-    # Relate Zookeeper & Kafka to TLS
-    await ops_test.model.add_relation(KAFKA, ZOOKEEPER)
-    await ops_test.model.add_relation(TLS_NAME, ZOOKEEPER)
+    # Relate Kafka to TLS
     await ops_test.model.add_relation(TLS_NAME, f"{KAFKA}:certificates")
     await ops_test.model.wait_for_idle(
-        apps=[TLS_NAME, ZOOKEEPER, KAFKA],
+        apps=[TLS_NAME, KAFKA],
         status="active",
         idle_period=30,
         timeout=1000,
@@ -91,7 +105,11 @@ async def test_karapace_tls(ops_test: OpsTest):
     logger.info("Relate Karapace to TLS")
     await ops_test.model.add_relation(APP_NAME, TLS_NAME)
     await ops_test.model.wait_for_idle(
-        apps=[APP_NAME, KAFKA, TLS_NAME], idle_period=30, timeout=1200, status="active"
+        apps=[APP_NAME, KAFKA, TLS_NAME],
+        idle_period=30,
+        timeout=1200,
+        status="active",
+        raise_on_error=False,
     )
 
     assert ops_test.model.applications[APP_NAME].status == "active"
@@ -118,13 +136,26 @@ async def test_schema_creation(ops_test: OpsTest):
         "schema": '{"type": "record", "name": "Obj", "fields":[{"name": "age", "type": "int"}]}'
     }
 
-    response = requests.post(
-        f"{base_url}/subjects/{schema_name}/versions",
-        json=schema_data,
-        headers={"Content-Type": "application/vnd.schemaregistry.v1+json"},
-        auth=auth,
-        verify=CA_FILE,
+    @retry(
+        retry=retry_if_exception_type(requests.exceptions.RequestException),
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(15),
+        before_sleep=before_sleep_log(logger, logging.WARNING),
+        reraise=True,
     )
-    response.raise_for_status()
-    result = response.text
+    def register_schema() -> requests.Response:
+        logger.info(f"Registering schema '{schema_name}' at {base_url}")
+        response = requests.post(
+            f"{base_url}/subjects/{schema_name}/versions",
+            json=schema_data,
+            headers={"Content-Type": "application/vnd.schemaregistry.v1+json"},
+            auth=auth,
+            verify=CA_FILE,
+            timeout=30,
+        )
+        logger.info(f"Schema registration response: {response.status_code} {response.text}")
+        response.raise_for_status()
+        return response
+
+    result = register_schema().text
     assert '{"id":1}' in result

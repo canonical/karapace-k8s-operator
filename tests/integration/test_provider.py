@@ -9,10 +9,11 @@ from subprocess import PIPE, check_output
 import pytest
 from helpers import (
     APP_NAME,
+    DEFAULT_CONSTRAINTS,
     DUMMY_NAME,
     KAFKA,
+    KAFKA_CHANNEL,
     KARAPACE_CONTAINER,
-    ZOOKEEPER,
     assert_list_schemas,
     get_address,
     get_application_credentials,
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 @pytest.mark.abort_on_fail
 @pytest.mark.skip_if_deployed
 async def test_build_and_deploy(ops_test: OpsTest, karapace_charm, app_charm):
+    await ops_test.juju("set-model-constraints", DEFAULT_CONSTRAINTS, check=True)
     await asyncio.gather(
         ops_test.model.deploy(
             karapace_charm,
@@ -35,14 +37,22 @@ async def test_build_and_deploy(ops_test: OpsTest, karapace_charm, app_charm):
             resources={"karapace-image": KARAPACE_CONTAINER},
             trust=True,
         ),
-        ops_test.model.deploy(ZOOKEEPER, channel="3/stable", application_name=ZOOKEEPER),
-        ops_test.model.deploy(KAFKA, channel="3/stable", application_name=KAFKA),
-        ops_test.model.deploy(app_charm, application_name=DUMMY_NAME, num_units=1),
+        ops_test.model.deploy(
+            KAFKA,
+            channel=KAFKA_CHANNEL,
+            application_name=KAFKA,
+            config={"roles": "broker,controller"},
+            trust=True,
+        ),
+        ops_test.model.deploy(
+            app_charm,
+            application_name=DUMMY_NAME,
+            num_units=1,
+        ),
     )
 
-    await ops_test.model.add_relation(KAFKA, ZOOKEEPER)
     await ops_test.model.wait_for_idle(
-        apps=[KAFKA, ZOOKEEPER],
+        apps=[KAFKA],
         status="active",
         idle_period=30,
         timeout=1000,
@@ -55,7 +65,7 @@ async def test_build_and_deploy(ops_test: OpsTest, karapace_charm, app_charm):
         await asyncio.sleep(180)
 
     await ops_test.model.wait_for_idle(
-        apps=[KAFKA, APP_NAME, DUMMY_NAME], idle_period=30, timeout=1800
+        apps=[KAFKA, APP_NAME, DUMMY_NAME], idle_period=30, timeout=1800, status="active"
     )
 
     assert ops_test.model.applications[APP_NAME].status == "active"
@@ -95,6 +105,7 @@ async def test_relate_requirer(ops_test: OpsTest):
 @pytest.mark.abort_on_fail
 async def test_scaling_karapace_with_requirer(ops_test: OpsTest):
     await ops_test.model.applications[APP_NAME].scale(scale=3)
+    await asyncio.sleep(60)
     await ops_test.model.wait_for_idle(apps=[KAFKA, APP_NAME])
 
     assert ops_test.model.applications[APP_NAME].status == "active"

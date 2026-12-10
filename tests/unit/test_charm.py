@@ -162,6 +162,28 @@ def test_config_changed_succeeds(
     assert state_out.unit_status == Status.ACTIVE.value.status
 
 
+def test_config_changed_restarts_if_schema_registry_not_ready(
+    ctx: Context,
+    karapace_container,
+    peer_relation,
+    kafka_relation,
+    patched_workload_write,
+    patched_restart,
+    patched_exec,
+    patched_schema_registry_ready,
+):
+    patched_exec.side_effect = patched_exec_side_effects
+    patched_schema_registry_ready.return_value = False
+    state_in = State(
+        containers=[karapace_container], relations=[peer_relation, kafka_relation], leader=True
+    )
+    state_out = ctx.run(ctx.on.config_changed(), state_in)
+
+    # once for the config change, once more because schema registry is not ready
+    assert patched_restart.call_count == 2
+    assert state_out.unit_status == Status.ACTIVE.value.status
+
+
 def test_update_status_blocks_if_not_healthy(
     ctx: Context, karapace_container, peer_relation, kafka_relation
 ):

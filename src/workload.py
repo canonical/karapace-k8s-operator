@@ -29,7 +29,7 @@ class KarapaceWorkload(WorkloadBase):
     @override
     def start(self) -> None:
         self.container.add_layer(self.CONTAINER_SERVICE, self._karapace_layer, combine=True)
-        self.container.replan()
+        self.container.restart(self.CONTAINER_SERVICE)
 
     @override
     def stop(self) -> None:
