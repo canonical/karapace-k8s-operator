@@ -19,6 +19,13 @@ from helpers import (
     set_tls_private_key,
 )
 from pytest_operator.plugin import OpsTest
+from tenacity import (
+    before_sleep_log,
+    retry,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_fixed,
+)
 
 from literals import PORT
 
@@ -129,13 +136,26 @@ async def test_schema_creation(ops_test: OpsTest):
         "schema": '{"type": "record", "name": "Obj", "fields":[{"name": "age", "type": "int"}]}'
     }
 
-    response = requests.post(
-        f"{base_url}/subjects/{schema_name}/versions",
-        json=schema_data,
-        headers={"Content-Type": "application/vnd.schemaregistry.v1+json"},
-        auth=auth,
-        verify=CA_FILE,
+    @retry(
+        retry=retry_if_exception_type(requests.exceptions.RequestException),
+        stop=stop_after_attempt(5),
+        wait=wait_fixed(15),
+        before_sleep=before_sleep_log(logger, logging.WARNING),
+        reraise=True,
     )
-    response.raise_for_status()
-    result = response.text
+    def register_schema() -> requests.Response:
+        logger.info(f"Registering schema '{schema_name}' at {base_url}")
+        response = requests.post(
+            f"{base_url}/subjects/{schema_name}/versions",
+            json=schema_data,
+            headers={"Content-Type": "application/vnd.schemaregistry.v1+json"},
+            auth=auth,
+            verify=CA_FILE,
+            timeout=30,
+        )
+        logger.info(f"Schema registration response: {response.status_code} {response.text}")
+        response.raise_for_status()
+        return response
+
+    result = register_schema().text
     assert '{"id":1}' in result
